@@ -118,7 +118,9 @@ Write-Host "== Veeam Monitor: cai dat" -ForegroundColor Cyan
 $cfg = Join-Path $ExporterDir "config.yaml"
 if (-not (Test-Path $cfg)) { throw "Khong thay $cfg - windows_exporter chua duoc cai bang MSI?" }
 New-Item -ItemType Directory -Force $TextfileDir | Out-Null
-$orig = [string](Get-Content $cfg -Raw)     # file co the RONG (MSI mac dinh) -> ""
+# file co the RONG (MSI mac dinh); Get-Content -Raw tra ve $null (ke ca khi ep [string]) -> doi thanh ""
+$orig = Get-Content $cfg -Raw
+if ($null -eq $orig) { $orig = "" }
 function Get-ExporterMetrics {
     try { return (Invoke-WebRequest -UseBasicParsing http://localhost:9182/metrics -TimeoutSec 15).Content } catch { return "" }
 }
