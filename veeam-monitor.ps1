@@ -82,7 +82,7 @@ try {
     }
     $map = @{ "Success" = 0; "Warning" = 1; "Failed" = 2 }
     foreach ($job in $jobs.Keys) {
-        $j = $jobs[$job]; $l = 'job="' + (Esc $job) + '"'
+        $j = $jobs[$job]; $l = 'veeam_job="' + (Esc $job) + '"'   # khong dung nhan "job" (trung nhan cua Prometheus)
         if ($j.End) {
             $code = if ($map.ContainsKey($j.Result)) { $map[$j.Result] } else { 2 }
             Add-Sample "veeam_agent_job_last_result" $l $code
