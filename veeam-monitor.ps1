@@ -118,21 +118,32 @@ Write-Host "== Veeam Monitor: cai dat" -ForegroundColor Cyan
 $cfg = Join-Path $ExporterDir "config.yaml"
 if (-not (Test-Path $cfg)) { throw "Khong thay $cfg - windows_exporter chua duoc cai bang MSI?" }
 New-Item -ItemType Directory -Force $TextfileDir | Out-Null
-$orig = Get-Content $cfg -Raw
-if ($orig -match "textfile") {
+$orig = [string](Get-Content $cfg -Raw)     # file co the RONG (MSI mac dinh) -> ""
+function Get-ExporterMetrics {
+    try { return (Invoke-WebRequest -UseBasicParsing http://localhost:9182/metrics -TimeoutSec 15).Content } catch { return "" }
+}
+$metricsNow = Get-ExporterMetrics
+if ($metricsNow -match 'collector="textfile"') {
     Write-Host "textfile collector: da bat san" -ForegroundColor Green
 } else {
     Copy-Item $cfg "$cfg.bak-veeam" -Force
-    # dong dang:  enabled: cpu,logical_disk,...   hoac  enabled: "cpu,..."
-    $rx  = [regex]'(?m)^(\s*enabled:\s*"?)([^"\r\n]+)'
-    $new = $rx.Replace($orig, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $m.Groups[1].Value + $m.Groups[2].Value.TrimEnd() + ",textfile" }, 1)
-    if ($new -eq $orig) { throw "Khong tim thay dong 'enabled:' trong $cfg - gui noi dung file nay cho nguoi ho tro." }
+    $rx = [regex]'(?m)^(\s*enabled:\s*"?)([^"\r\n]+)'
+    if ($rx.IsMatch($orig)) {
+        # da co dong "enabled: cpu,logical_disk,..." -> them textfile vao cuoi
+        $new = $rx.Replace($orig, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $m.Groups[1].Value + $m.Groups[2].Value.TrimEnd() + ",textfile" }, 1)
+    } else {
+        # file rong / khong co "enabled:" -> giu nguyen cac collector dang chay + them textfile
+        $current = [regex]::Matches($metricsNow, 'windows_exporter_collector_success\{collector="([^"]+)"\}') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
+        if (-not $current) { $current = "cpu", "logical_disk", "memory", "net", "os", "physical_disk", "service", "system" }
+        # thu muc textfile mac dinh = <thu muc exe>\textfile_inputs (dung $TextfileDir) -> khong can khai bao
+        $block = "collectors:`n  enabled: " + ((@($current) + "textfile") -join ",") + "`n"
+        $new = $orig.TrimEnd() + $(if ($orig.Trim()) { "`n" } else { "" }) + $block
+    }
     [IO.File]::WriteAllText($cfg, $new, (New-Object Text.UTF8Encoding($false)))
     Restart-Service windows_exporter
     Start-Sleep -Seconds 5
     $okSvc = (Get-Service windows_exporter).Status -eq "Running"
-    $okTxt = $false
-    try { $okTxt = (Invoke-WebRequest -UseBasicParsing http://localhost:9182/metrics -TimeoutSec 10).Content -match 'collector="textfile"' } catch {}
+    $okTxt = (Get-ExporterMetrics) -match 'collector="textfile"'
     if (-not ($okSvc -and $okTxt)) {
         Copy-Item "$cfg.bak-veeam" $cfg -Force; Restart-Service windows_exporter
         throw "Bat textfile collector that bai - da khoi phuc config.yaml cu."
